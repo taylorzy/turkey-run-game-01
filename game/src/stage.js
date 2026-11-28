@@ -1,113 +1,43 @@
-import { Chase, FINISH, RUNNER_X, LANES, district } from './chase.js';
-import { Draw, W, H, ink, paper } from './draw.js';
-import { farmer, obstacle, turkey } from './actors.js';
-import { gate, landscape } from './landscape.js';
-import { hud, title, ending } from './display.js';
-import { bindControls } from './controls.js';
-import { Sound } from './sound.js';
+import { Farm, WIDTH, HEIGHT } from './farm.js';
+import { Brush, background, paintFarm, interfacePaint } from './art.js';
+import { FarmAudio } from './audio.js';
 
-class Getaway extends Phaser.Scene {
-  create() {
-    this.chase = new Chase();
-    this.soundtrack = new Sound();
-    this.texture = this.textures.createCanvas('illustration',W,H);
-    this.drawing = new Draw(this.texture.getContext());
-    this.add.image(0,0,'illustration').setOrigin(0);
-    this.best = Number(localStorage.getItem('gravy-break-best')) || 0;
-    bindControls(this,(key,pointer) => this.act(key,pointer));
+class NoDinner extends Phaser.Scene {
+  create(){
+    this.farm=new Farm();this.audio=new FarmAudio();this.zoom=1;this.camera={x:0,y:88};
+    this.texture=this.textures.createCanvas('farm-illustration',WIDTH,HEIGHT);
+    this.brush=new Brush(this.texture.getContext());this.add.image(0,0,'farm-illustration').setOrigin(0);
+    this.back=document.createElement('canvas');this.back.width=WIDTH;this.back.height=HEIGHT;background(this.back);
+    this.keys=this.input.keyboard.addKeys('W,A,S,D,UP,DOWN,LEFT,RIGHT');
+    this.input.keyboard.on('keydown',e=>{if(e.repeat)return;this.audio.wake();
+      if(e.code==='KeyM')this.audio.muted=!this.audio.muted;
+      else if(e.code==='KeyZ')this.zoom=this.zoom===1?1.4:1;
+      else if(e.code==='KeyR'||e.code==='Enter'&&this.farm.mode!=='play')this.farm.reset();
+      else if(e.code==='Space'){e.preventDefault();this.farm.carry();}
+      else if(e.code==='KeyE')this.farm.interact();else if(e.code==='KeyG')this.farm.gobble();
+    });
+    this.input.on('pointerdown',p=>{this.audio.wake();
+      if(this.farm.mode==='title'){if(p.x>87&&p.x<510&&p.y>546&&p.y<605)this.farm.reset();return;}
+      if(this.farm.mode!=='play'){if(p.x>390&&p.x<810&&p.y>538&&p.y<589)this.farm.reset();return;}
+      if(p.y<88&&p.x>1040){if(p.y<43)this.zoom=this.zoom===1?1.4:1;else this.audio.muted=!this.audio.muted;return;}
+      if(p.y>735&&p.x>912){const index=Math.floor((p.x-912)/91);if(index===0)this.farm.carry();else if(index===1)this.farm.interact();else this.farm.gobble();return;}
+      if(p.y>88&&p.y<730)this.farm.walkTo(this.camera.x+p.x/this.zoom,this.camera.y+(p.y-88)/this.zoom);
+    });
+    this.input.on('wheel',(_p,_objects,_dx,dy)=>{this.zoom=dy<0?1.4:1;});
+    // Read-only observations are useful for browser assertions and accessibility.
+    window.farmState=()=>JSON.parse(JSON.stringify({mode:this.farm.mode,time:this.farm.time,player:this.farm.player,farmer:this.farm.farmer,flags:this.farm.flags,held:this.farm.held,items:this.farm.items,hidden:this.farm.hidden,coopOpen:this.farm.coopOpen,equipmentOpen:this.farm.equipmentOpen,cooldown:this.farm.cooldown,muted:this.audio.muted}));
+    // Explicit QA mode only. Successful playthrough tests do not use this fixture.
+    if(new URLSearchParams(location.search).has('qa'))window.farmFixture=fn=>fn(this.farm);
   }
-
-  act(key,pointer) {
-    const chase = this.chase;
-    if (key === 'mute' || (key === 'click' && chase.mode !== 'title' && pointer.y >= 564 && pointer.x >= 937)) {
-      this.soundtrack.muted = !this.soundtrack.muted;
-      this.soundtrack.wake();
-      return;
-    }
-    const titleClick = chase.mode === 'title' && pointer?.x >= 80 && pointer.x <= 362 && pointer.y >= 431 && pointer.y <= 482;
-    const endClick = chase.mode !== 'title' && pointer?.x >= 392 && pointer.x <= 688 && pointer.y >= 400 && pointer.y <= 451;
-    if (key === 'restart' || (chase.mode !== 'run' && (key === 'start' || titleClick || endClick))) {
-      this.soundtrack.wake();
-      this.soundtrack.play('start');
-      chase.reset();
-    } else if (chase.mode === 'run') {
-      if (key === 'jump' && chase.jump()) this.soundtrack.play('jump');
-      if (key === 'up' || key === 'down') {
-        chase.steer(chase.lane + (key === 'up' ? -1 : 1));
-        this.soundtrack.play('move');
-      }
-      if (key === 'click' && pointer.y >= 321 && pointer.y < 542) {
-        const lane = Math.max(0, Math.min(2, Math.floor((pointer.y-321)/72)));
-        if (lane === chase.lane && chase.jump()) this.soundtrack.play('jump');
-        chase.steer(lane);
-      }
-    }
-  }
-
-  update(time,delta) {
-    const chase = this.chase;
-    if (chase.mode === 'run') {
-      chase.step(Math.min(delta/1000,0.05),cue => this.soundtrack.play(cue));
-      if (chase.mode === 'escaped' && chase.berries + chase.stunts > this.best) {
-        this.best = chase.berries + chase.stunts;
-        localStorage.setItem('gravy-break-best',String(this.best));
-      }
-    }
-    this.paint(time/1000);
-  }
-
-  paint(time) {
-    const chase = this.chase;
-    const g = this.drawing;
-    const distance = chase.distance;
-    landscape(g,district(distance),distance,time);
-    if (chase.mode === 'title') {
-      title(g,time);
-    } else {
-      gate(g,RUNNER_X+FINISH-distance);
-      this.paintChase(g,chase,time);
-      hud(g,chase,this.soundtrack.muted);
-      if (chase.mode === 'escaped' || chase.mode === 'caught') ending(g,chase,this.best);
-    }
-    this.texture.refresh();
-  }
-
-  paintChase(g,chase,time) {
-    const y = LANES[0] + chase.track*72;
-    const pursuerX = RUNNER_X - 57 - chase.life*37;
-    const pursuerY = LANES[0]+chase.farmerTrack*72;
-    const sprites = [
-      { y:pursuerY, draw:() => farmer(g,pursuerX,pursuerY,0.91,time) },
-      { y, draw:() => {
-        if (chase.lift > 0) g.oval(RUNNER_X-8,y,32-chase.lift/7,6,'#302a2870');
-        if (chase.grace > 0 && Math.floor(time*13)%2) g.c.globalAlpha = 0.58;
-        turkey(g,RUNNER_X,y-chase.lift,0.86,time,chase.lift > 0);
-        g.c.globalAlpha = 1;
-      } },
-    ];
-    for (const piece of chase.pieces) {
-      const x = RUNNER_X+piece.at-chase.distance;
-      if ((piece.spent && piece.kind === '*') || x < -60 || x > W+65) continue;
-      const laneY = LANES[piece.lane];
-      sprites.push({ y:laneY, draw:() => obstacle(g,piece.kind,x,laneY,time) });
-    }
-    for (const sprite of sprites.sort((a,b) => a.y-b.y)) sprite.draw();
-    if (chase.noticeTime > 0) {
-      const top = Math.max(84,y-chase.lift-114);
-      g.round(RUNNER_X-102,top,204,28,7,chase.notice.startsWith('FARMER') ? '#71353a' : ink);
-      g.text(chase.notice,RUNNER_X,top+14,13,paper,{ align:'center' });
-    }
+  update(time,delta){const k=this.keys;if(!k)return;
+    this.farm.step(Math.min(delta/1000,.05),{x:Number(k.D.isDown||k.RIGHT.isDown)-Number(k.A.isDown||k.LEFT.isDown),y:Number(k.S.isDown||k.DOWN.isDown)-Number(k.W.isDown||k.UP.isDown)});
+    for(const cue of this.farm.events.splice(0))this.audio.play(cue);
+    const z=this.farm.mode==='play'?this.zoom:1;
+    this.camera.x=Math.max(0,Math.min(WIDTH-WIDTH/z,this.farm.player.x-WIDTH/z/2));
+    this.camera.y=Math.max(88,Math.min(730-642/z,this.farm.player.y-642/z/2));
+    const c=this.brush.c;c.save();c.beginPath();c.rect(0,88,WIDTH,642);c.clip();c.translate(0,88);c.scale(z,z);c.translate(-this.camera.x,-this.camera.y);
+    paintFarm(this.brush,this.farm,this.back,time/1000);c.restore();
+    interfacePaint(this.brush,this.farm,this.audio.muted,time/1000);this.texture.refresh();
   }
 }
-
-new Phaser.Game({
-  type: Phaser.CANVAS,
-  width: W,
-  height: H,
-  parent: 'stage',
-  backgroundColor: '#203632',
-  banner: false,
-  audio: { noAudio:true },
-  scale: { mode:Phaser.Scale.FIT, autoCenter:Phaser.Scale.CENTER_BOTH },
-  scene: Getaway,
-});
+new Phaser.Game({type:Phaser.CANVAS,width:WIDTH,height:HEIGHT,parent:'stage',banner:false,backgroundColor:'#293b32',audio:{noAudio:true},scale:{mode:Phaser.Scale.FIT,autoCenter:Phaser.Scale.CENTER_BOTH},scene:NoDinner});
