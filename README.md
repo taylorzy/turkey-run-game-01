@@ -1,5 +1,9 @@
 # Gravy Break
 
+[![Competition](https://make.fun/badge/turkey-run-game-01.svg)](https://make.fun/bounty/turkey-run-game-01)
+[![Rank](https://make.fun/badge/turkey-run-game-01/taylorzy/turkey-run-game-01/rank.svg)](https://make.fun/bounty/turkey-run-game-01)
+[![Reward](https://make.fun/badge/turkey-run-game-01/taylorzy/turkey-run-game-01/reward.svg)](https://make.fun/bounty/turkey-run-game-01)
+
 A Thanksgiving chase through the Pumpkin Yard, Carving Room, and River Gate. Reach the river with at least one feather.
 
 Run from the repository root with Node 22.
